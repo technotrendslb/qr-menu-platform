@@ -1,0 +1,37 @@
+.landing .contact-section{position:relative;background:#153d31;background-image:radial-gradient(ellipse at 5% 100%,#47745b55,transparent 60%);padding:clamp(56px,7vw,100px) 0}
+.landing .contact-layout{gap:clamp(32px,6vw,80px);align-items:start}
+.landing .contact-layout>div:first-child{padding-top:22px}
+.landing .contact-section h2{font-size:clamp(2.8rem,5vw,4.6rem);line-height:1.06;letter-spacing:-2px;margin:22px 0}
+.landing .contact-section p{max-width:420px}
+.landing .contact-form{padding:clamp(24px,3vw,40px);border:1px solid #ffffff33;border-radius:24px;box-shadow:0 24px 60px #071e2425;background:#fffdf7}
+.landing .contact-form h3{font-size:1.6rem;letter-spacing:-.5px;margin-bottom:24px}
+.landing .contact-form label{gap:8px;font-size:12px;color:#365246}
+.landing .contact-form input,.landing .contact-form textarea{background:#f6f7ef;border:1px solid #dce3d4;border-radius:10px;padding:13px 14px;font-size:14px;min-width:0}
+.landing .contact-form input:focus,.landing .contact-form textarea:focus{border-color:#287450;box-shadow:0 0 0 3px #28745015}
+.landing .contact-form .contact-actions{display:grid;grid-template-columns:1fr;gap:10px;margin-top:7px}
+.landing .contact-form .landing-button{width:100%;border-radius:10px;padding:13px 16px;min-height:50px}
+.landing .contact-form .whatsapp-option{background:#edf4e8;color:#21573d;border-color:#cedec7}
+.landing .contact-form .form-note{font-size:11px;line-height:1.7;color:#677767;margin-bottom:0}
+.landing .contact-channel-links{display:grid;gap:10px;margin-top:30px}
+.landing .contact-channel-links a{padding:13px 0;border-bottom:1px solid #ffffff25;overflow-wrap:anywhere}
+@media(max-width:760px){.landing .contact-section h2{letter-spacing:-1px}.landing .contact-layout>div:first-child{padding-top:0}}
+.landing-language{display:inline-flex;align-items:center;justify-content:center;padding:9px 13px;border:1px solid #cdd7c5;border-radius:24px;background:transparent;color:#284e3c;font:700 12px Tahoma,system-ui,sans-serif;cursor:pointer;min-height:38px;white-space:nowrap}
+.landing-language:hover{background:#edf2e4}
+.landing[dir=rtl]{font-family:Tahoma,"Segoe UI",sans-serif;text-align:right}
+.landing[dir=rtl] h1,.landing[dir=rtl] h2,.landing[dir=rtl] h3,.landing[dir=rtl] em{font-family:Tahoma,"Segoe UI",sans-serif;letter-spacing:0;font-style:normal;line-height:1.4}
+.landing[dir=rtl] h1{font-size:clamp(2.6rem,4.8vw,4.3rem);line-height:1.35}
+.landing[dir=rtl] .eyebrow{letter-spacing:0;line-height:1.8}
+.landing[dir=rtl] .hero-copy>p{line-height:2;font-size:15px}
+.landing[dir=rtl] .landing-button{font-family:Tahoma,"Segoe UI",sans-serif;font-size:13px}
+.landing[dir=rtl] .brand-mark,.landing[dir=rtl] .landing-business-logo{margin-right:0;margin-inline-end:9px}
+.landing[dir=rtl] .preview-caption>span:last-child{margin-left:0;margin-inline-start:auto}
+.landing[dir=rtl] .preview-phone{transform:rotate(-3deg)}
+.landing[dir=rtl] .phone-cover h2{font-size:27px;line-height:1.4}
+.landing[dir=rtl] .contact-section h2{letter-spacing:0;font-size:clamp(2.6rem,4.8vw,4rem)}
+.landing[dir=rtl] .contact-form h3{font-size:24px;line-height:1.5;letter-spacing:0}
+.landing[dir=rtl] .plan-price{direction:ltr;text-align:right}
+.landing[dir=rtl] .mini-menu-name{font-family:Tahoma,sans-serif;letter-spacing:0;font-size:24px}
+.landing .mini-chef-selection{font-size:9px;font-weight:700;color:#c9dcb7;margin:10px 0;letter-spacing:.04em}
+.landing[dir=rtl] .mini-chef-selection{letter-spacing:0}
+@media(max-width:760px){.landing-links{gap:10px}.landing-nav{gap:12px}.landing[dir=rtl] .landing-hero{padding-top:36px}.landing[dir=rtl] h1{font-size:clamp(2.6rem,10vw,3.7rem)}}
+@media(max-width:420px){.landing .landing-logo{font-size:1.2rem}.landing .brand-mark{font-size:1.8rem}.landing .landing-links{gap:7px}.landing .landing-button.small{padding:9px 11px;gap:9px;font-size:11px}.landing-language{padding:8px 10px;font-size:11px}.landing[dir=rtl] .plans-intro h2{font-size:35px}.landing[dir=rtl] .hero-actions{flex-wrap:wrap}}

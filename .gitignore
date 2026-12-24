@@ -1,0 +1,8 @@
+node_modules/
+**/dist/
+.env
+migration-access.json
+restaurants/*/uploads/*
+tmp/
+database/backups/*
+!database/backups/.gitkeep

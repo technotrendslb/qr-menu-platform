@@ -1,0 +1,34 @@
+import { QRCodeSVG } from 'qrcode.react';
+import { Link } from 'react-router-dom';
+import { useWebsite } from './Website';
+
+export default function BrochureOrdering() {
+  const { t } = useWebsite();
+  const menuUrl = `${window.location.origin}${window.location.pathname}#/menu`;
+  const localOnly = ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname);
+  const list = rows => <ol className="brochure-instructions">{rows.map(([en,ar]) => <li key={en}>{t(en,ar)}</li>)}</ol>;
+  return <>
+    <section className="brochure-section" id="place-an-order"><span className="eyebrow">{t('ORDERING, STEP BY STEP','الطلب خطوة بخطوة')}</span><h2>{t('How to add and send an order','كيف تضيف طلباً وترسله')}</h2><div className="brochure-guide-grid"><div>{list([
+      ['Open the menu and browse a category, or search for a product.','افتح القائمة وتصفح إحدى الفئات أو ابحث عن منتج.'],
+      ['Tap the + on a product to add it. Tap again to add another portion.','اضغط + على المنتج لإضافته. اضغط مجدداً لإضافة حصة أخرى.'],
+      ['Open your order using the cart bar at the bottom. Use + and − to change quantities and review the total.','افتح طلبك من شريط السلة أسفل الشاشة. استخدم + و− لتعديل الكميات وراجع المجموع.'],
+      ['Choose Dine in, Takeaway or Delivery. For dine-in, scan your table QR when required.','اختر داخل المطعم أو سفري أو توصيل. للطلب داخل المطعم، امسح رمز طاولتك عند طلبه.'],
+      ['Fill in the details shown. Delivery requires an address. Add an optional preparation note.','أدخل المعلومات الظاهرة. يتطلب التوصيل عنواناً. يمكنك إضافة ملاحظة للتحضير.'],
+      ['Tap Place order and wait for confirmation. If enabled, Place order & notify on WhatsApp also opens WhatsApp so you can send the notification.','اضغط إرسال الطلب وانتظر التأكيد. إذا كان الخيار مفعّلاً، يفتح إرسال الطلب والإشعار عبر واتساب تطبيق واتساب لتُرسل الإشعار.'],
+      ['The restaurant receives it in Admin → Orders. You can review your saved receipt in My orders during this browser session.','يستلم المطعم الطلب في الإدارة ضمن الطلبات. يمكنك مراجعة الإيصال المحفوظ في طلباتي خلال جلسة المتصفح.']
+    ])}<Link className="btn" to="/menu">{t('Open menu and start an order','افتح القائمة وابدأ طلباً')}</Link></div><aside className="brochure-order-example"><span className="brochure-tag">{t('ILLUSTRATIVE ORDER','طلب توضيحي')}</span><h3>{t('Your order','طلبك')}</h3><div className="guide-receipt-row"><span>{t('2 × Chicken Shawarma Wrap','٢ × شاورما دجاج')}</span><b>$14.00</b></div><div className="guide-receipt-row"><span>{t('1 × Fresh Lemonade','١ × ليموناضة')}</span><b>$4.00</b></div><div className="guide-receipt-row"><strong>{t('Total','المجموع')}</strong><strong>$18.00</strong></div><p>{t('Choose order type → complete details → Place order','اختر نوع الطلب ← أكمل المعلومات ← إرسال الطلب')}</p><small>{t('Example only — no order is submitted from this guide.','مثال فقط — لا يُرسل أي طلب من هذا الدليل.')}</small></aside></div></section>
+    <section className="brochure-section" id="qr-guide"><span className="eyebrow">{t('SCAN. OPEN. ORDER.','امسح. افتح. اطلب.')}</span><h2>{t('How QR codes open your menu','كيف تفتح رموز QR القائمة')}</h2><div className="brochure-guide-grid"><article><h3>{t('For staff: create a table QR','للفريق: إنشاء رمز للطاولة')}</h3>{list([
+      ['Sign in to Admin and open Tables & QR.','سجّل الدخول إلى الإدارة وافتح الطاولات والرموز.'],
+      ['Enter a table name, such as Patio 1, then select + Add table.','أدخل اسم الطاولة، مثل الشرفة 1، ثم اختر + إضافة طاولة.'],
+      ['Its QR code appears automatically. Select Download table QR to save the PNG image.','يظهر الرمز تلقائياً. اختر تنزيل رمز الطاولة لحفظ صورة PNG.'],
+      ['Print the code and place it on the matching table. Test it with a phone before guests use it.','اطبع الرمز وضعه على الطاولة المطابقة. جرّبه بهاتف قبل استخدام الضيوف له.'],
+      ['This code opens the menu with the table attached, so dine-in orders include the table. General menu QR codes are available under QR & settings.','يفتح الرمز القائمة مع ربط الطاولة، لتظهر في طلبات المطعم. تتوفر رموز القائمة العامة ضمن الإعدادات والرموز.']
+    ])}<Link className="btn" to="/admin">{t('Open admin to create a QR','افتح الإدارة لإنشاء رمز')}</Link></article><article><h3>{t('For guests: scan and open','للضيوف: مسح الرمز وفتح القائمة')}</h3>{list([
+      ['Open your phone Camera or its QR scanner.','افتح كاميرا الهاتف أو قارئ QR.'],
+      ['Point it at the printed QR code so the whole square is visible.','وجّهها إلى الرمز المطبوع حتى يظهر المربع كاملاً.'],
+      ['Tap the link or banner that appears. The menu opens in your browser; no app installation is needed.','اضغط الرابط أو الإشعار الذي يظهر. تفتح القائمة في المتصفح دون تثبيت تطبيق.'],
+      ['For a table code, choose Dine in in your order and check the table shown. Add dishes and place your order.','عند مسح رمز الطاولة، اختر داخل المطعم في طلبك وتحقق من الطاولة الظاهرة. أضف الأطباق وأرسل الطلب.'],
+      ['If the menu asks you to scan a table QR, use Scan table QR and allow camera access. If in-browser scanning is unavailable, use your phone Camera to open the printed table code directly.','إذا طلبت القائمة مسح رمز الطاولة، استخدم مسح رمز الطاولة واسمح بالوصول للكاميرا. إذا لم يدعم المتصفح المسح، استخدم كاميرا الهاتف لفتح رمز الطاولة المطبوع مباشرة.']
+    ])}</article></div><div className="brochure-qr-demo"><div className="brochure-qr-paper"><QRCodeSVG value={menuUrl} size={160} marginSize={4} title={t('QR code for the general menu','رمز QR للقائمة العامة')} /><b>{t('Open the menu','افتح القائمة')}</b></div><div><h3>{t('Try this general menu QR','جرّب رمز القائمة العامة')}</h3><p>{t('Scan this code with another device, or use the link below. This opens the general menu without assigning a table.','امسح هذا الرمز بجهاز آخر أو استخدم الرابط أدناه. يفتح القائمة العامة دون ربط طاولة.')}</p><a href={menuUrl}>{t('Open the same menu link','افتح رابط القائمة نفسه')}</a><p className="brochure-network-note">{localOnly ? t('You are viewing localhost. This QR works only on this computer. For phone testing, open this page on the restaurant computer’s network address first, with both devices on the same Wi-Fi, then scan the regenerated QR. Create table QR codes from that same reachable address.','أنت تستخدم localhost. يعمل هذا الرمز على هذا الكمبيوتر فقط. للتجربة بالهاتف، افتح هذه الصفحة بعنوان الكمبيوتر على الشبكة أولاً، مع اتصال الجهازين بشبكة Wi-Fi نفسها، ثم امسح الرمز المحدّث. أنشئ رموز الطاولات من العنوان المتاح نفسه.') : t('The phone must be able to reach this website address. For local testing, connect both devices to the same Wi-Fi. For guests outside that network, generate QR codes from your published website address.','يجب أن يتمكن الهاتف من الوصول إلى عنوان الموقع. للتجربة المحلية، صِل الجهازين بشبكة Wi-Fi نفسها. للضيوف خارج الشبكة، أنشئ الرموز من عنوان الموقع المنشور.')}</p></div></div></section>
+  </>;
+}

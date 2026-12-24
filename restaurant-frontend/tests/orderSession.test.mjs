@@ -1,0 +1,18 @@
+﻿import assert from 'node:assert/strict';
+import {sessionCart,sessionOrders,writeSession} from '../src/orderSession.js';
+const storage=new Map();
+globalThis.sessionStorage={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)};
+assert.deepEqual(sessionCart(),{});
+writeSession('restaurant.cart',{'1':2,'3':1});
+assert.deepEqual(sessionCart(),{'1':2,'3':1});
+writeSession('restaurant.cart',{});
+assert.deepEqual(sessionCart(),{});
+writeSession('restaurant.orders',[{id:1,total:25,items:[{name:'Dish',price:12.5,quantity:2}]}]);
+assert.equal(sessionOrders()[0].id,1);
+writeSession('restaurant.cart',{'1':-2,'2':100,'3':2});
+assert.deepEqual(sessionCart(),{'3':2});
+storage.set('restaurant.orders','invalid json');
+assert.deepEqual(sessionOrders(),[]);
+globalThis.sessionStorage={getItem(){throw new Error('Disabled');},setItem(){throw new Error('Disabled');}};
+assert.deepEqual(sessionCart(),{});writeSession('restaurant.cart',{});
+console.log('PASS: session cart recovery, clear cart, order history, invalid data and disabled storage');

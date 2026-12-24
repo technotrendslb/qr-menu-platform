@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {billingToday,billState} from '../super-admin/src/expenseDue.js';
+const bill={status:'pending'};
+assert.equal(billState({...bill,due_at:'2026-12-29'},'2026-12-21').due,false);
+assert.equal(billState({...bill,due_at:'2026-12-28'},'2026-12-21').tone,'soon');
+assert.equal(billState({...bill,due_at:'2026-12-21'},'2026-12-21').label,'Due today');
+assert.equal(billState({...bill,due_at:'2026-12-20'},'2026-12-21').tone,'overdue');
+assert.equal(billState({status:'paid',due_at:'2026-12-20'},'2026-12-21').due,false);
+assert.equal(billState({...bill,due_at:'2027-01-02'},'2026-12-28').due,true);
+assert.equal(billingToday(new Date('2026-12-21T23:30:00Z')),'2026-12-22');
+console.log('PASS: seven-day reminder boundary, overdue/paid bills, year boundary and Beirut dates');

@@ -1,0 +1,32 @@
+{
+  "name": "qr-menu-platform",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "node backend/index.js --dev",
+    "build": "vite build --config super-admin/vite.config.js && vite build --config restaurant-frontend/vite.config.js",
+    "start": "node backend/index.js",
+    "build:admin": "vite build --config super-admin/vite.config.js",
+    "build:menu": "vite build --config restaurant-frontend/vite.config.js",
+    "migrate:tenants": "node scripts/migrate-tenants.js",
+    "test:platform": "node tests/platform.test.mjs",
+    "test:restaurant": "node restaurant-frontend/tests/orderSession.test.mjs && node restaurant-frontend/tests/themes.test.mjs && node restaurant-frontend/tests/tables.test.mjs && node restaurant-frontend/tests/order-confirmation.test.mjs && php backend/php/tests/order-settings.php",
+    "test:admin": "node tests/admin-tables.test.mjs",
+    "test:email": "node tests/email.test.mjs",
+    "test:storage": "node tests/asset-storage.test.mjs && node tests/platform.test.mjs --r2"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1194.0",
+    "@vitejs/plugin-react": "^4.3.1",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.0",
+    "lucide-react": "^1.94.0",
+    "mysql2": "^3.26.6",
+    "qrcode.react": "^4.1.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.26.2",
+    "vite": "^5.4.8"
+  }
+}
