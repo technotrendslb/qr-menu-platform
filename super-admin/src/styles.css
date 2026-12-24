@@ -251,6 +251,28 @@ footer{background:var(--ink);color:#cdd9e0;padding:32px 0;font-size:.9rem}
 .tenant-products-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:12px}
 .tenant-products-heading h3,.tenant-products-heading p{margin:0}
 .tenant-products-heading p{color:#78836f;font-size:.76rem}
+
+/* Super Admin team access */
+.admin-user-identity{color:#647264;font-size:.72rem;font-weight:700;white-space:nowrap}
+.admin .admin-user-dialog{width:min(760px,100%);max-height:min(92vh,900px);overflow:auto;margin:0;padding:26px;border-radius:18px;box-shadow:0 24px 70px #10291e35}
+.admin-user-dialog .dashboard-heading{align-items:flex-start}
+.admin-user-dialog .user-permissions{min-width:0;margin:20px 0;padding:16px;border:1px solid #e1e5da;border-radius:12px}
+.admin-user-dialog .user-permissions legend{padding:0 6px;font-size:.83rem;font-weight:800}
+.admin-user-dialog .user-permissions>.field-note{margin:0 0 12px}
+.user-permission-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.admin-user-dialog .user-permission{display:flex;align-items:flex-start;gap:9px;padding:11px;border:1px solid #e5e9e0;border-radius:9px;background:#fffefa;cursor:pointer}
+.admin-user-dialog .user-permission input{flex:0 0 auto;width:18px!important;height:18px;min-height:18px;margin-top:2px}
+.user-permission span,.user-permission b,.user-permission small{display:block}
+.user-permission b{font-size:.76rem;color:#304c38}
+.user-permission small{margin-top:3px;color:#7d8878;font-size:.65rem;font-weight:400;line-height:1.4}
+.user-role-note{margin:16px 0}
+.user-role-pill,.user-status{display:inline-flex;align-items:center;padding:5px 9px;border-radius:20px;background:#edf2e7;color:#426443;font-size:.67rem;font-weight:800}
+.user-role-pill{background:#eef1e6}
+.user-status.inactive{background:#fff0ed;color:#a84337}
+.user-status.active{background:#e8f3e9;color:#367347}
+.admin .tbl .user-actions{flex-wrap:nowrap}
+@media(max-width:760px){.user-permission-grid{grid-template-columns:1fr}.admin-user-identity{display:none}}
+@media(max-width:520px){.admin .admin-user-dialog{max-height:94vh;padding:20px}.admin-user-dialog>.row{flex-wrap:wrap}.admin-user-dialog>.row .btn{flex:1}.admin .tbl .user-actions{flex-wrap:wrap}}
 .tenant-import-button{position:relative;display:inline-flex!important;align-items:center;cursor:pointer}
 .tenant-import-button input[type=file]{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
 .tenant-product>div:first-of-type small{white-space:pre-wrap}
@@ -466,3 +488,11 @@ footer{background:var(--ink);color:#cdd9e0;padding:32px 0;font-size:.9rem}
 .plan-pricing-table td:first-child{width:18%}.plan-pricing-table td:nth-child(2){width:25%}.plan-pricing-table td:nth-child(3){width:32%}.plan-pricing-table td:nth-child(4){width:15%}.plan-pricing-table td:last-child{width:10%}.plan-pricing-table{min-width:920px}.plan-feature-editor input{font-size:13px}
 
 .plan-pricing-table .plan-description-editor{min-height:230px;line-height:1.65;resize:vertical}.plan-feature-editor textarea{min-height:78px;min-width:0;font-size:13px;line-height:1.55;resize:vertical}.plan-feature-editor{gap:14px}
+
+
+.api-connection-screen{position:fixed;inset:0;z-index:20000;display:grid;place-items:center;padding:24px;background:#f3f5ef}
+.api-connection-card{width:min(100%,480px);padding:38px 32px;border:1px solid #dce5d6;border-radius:18px;background:#fffefa;box-shadow:0 20px 60px #193f3312;text-align:center;color:#254934}
+.api-connection-icon{display:grid;place-items:center;width:48px;height:48px;margin:0 auto 20px;border:1px solid #ead6c8;border-radius:50%;background:#fff1e9;color:#a8593e;font-size:25px;font-weight:700}
+.api-connection-label{margin:0 0 10px;color:#839078;font-size:10px;font-weight:700;letter-spacing:.14em}
+.api-connection-card h1{margin:0 0 10px;font-size:clamp(22px,5vw,30px);letter-spacing:-.6px}
+.api-connection-card>p:not(.api-connection-label){margin:0 auto 23px;color:#778271;font-size:14px;line-height:1.65}

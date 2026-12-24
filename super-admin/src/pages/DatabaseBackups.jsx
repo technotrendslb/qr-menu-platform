@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { API_BASE, TOKEN_KEY } from '../api';
+import { fetchApi, TOKEN_KEY } from '../api';
 
 function filenameFrom(response, fallback) {
   const value = response.headers.get('content-disposition') || '';
@@ -16,7 +16,7 @@ export default function DatabaseBackups() {
     setMessage('');
     setError('');
     try {
-      const response = await fetch(API_BASE + 'backup/master', {
+      const response = await fetchApi('backup/master', {
         headers: { Authorization: 'Bearer ' + (localStorage.getItem(TOKEN_KEY) || '') },
         credentials: 'same-origin',
       });

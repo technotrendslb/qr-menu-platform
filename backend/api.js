@@ -4,6 +4,7 @@ export { closeDatabase };
 import { Readable } from 'node:stream';
 import { createDatabaseBackup } from './database-backup.js';
 import crypto from "node:crypto";
+import { promisify } from "node:util";
 import { emailApi, customerEvent } from './email-service.js';
 import { MailError } from './gmail.js';
 import { emailRestaurantLogin, resetCustomerPassword } from './restaurant-login-email.js';
@@ -14,6 +15,30 @@ import {expenseBills} from './expense-bills.js';
 
 const SECRET = process.env.JWT_SECRET || "";
 const validSecret = Boolean(SECRET && SECRET !== "dev-secret-change-me");
+const scrypt = promisify(crypto.scrypt);
+const USER_PERMISSIONS = ["dashboard", "customers", "pricing", "payments", "expenses", "reports", "requests", "settings"];
+const allUserPermissions = [...USER_PERMISSIONS];
+const cleanPermissions = value => [...new Set((Array.isArray(value) ? value : []).filter(permission => USER_PERMISSIONS.includes(permission)))];
+const permissionsFor = user => user.role === "superadmin" || user.role === "admin" ? allUserPermissions : cleanPermissions(user.permissions);
+const normalizeUser = row => ({
+  id: Number(row.id), name: row.name, email: row.email, role: row.role,
+  permissions: row.role === "admin" ? allUserPermissions : cleanPermissions(typeof row.permissions === "string" ? JSON.parse(row.permissions || "[]") : row.permissions),
+  status: row.status, last_login: row.last_login, created_at: row.created_at,
+});
+const hashUserPassword = async password => {
+  const salt = crypto.randomBytes(16).toString("base64url");
+  const key = await scrypt(password, salt, 64);
+  return `scrypt$${salt}$${Buffer.from(key).toString("base64url")}`;
+};
+const verifyUserPassword = async (password, encoded) => {
+  try {
+    const [scheme, salt, stored] = String(encoded || "").split("$");
+    if (scheme !== "scrypt" || !salt || !stored) return false;
+    const expected = Buffer.from(stored, "base64url");
+    const actual = Buffer.from(await scrypt(password, salt, expected.length));
+    return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+  } catch { return false; }
+};
 
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } });
@@ -56,9 +81,9 @@ const validContactFields = (body) => {
   return null;
 };
 
-const sign = () => {
+const sign = (claims = {}) => {
   if (!validSecret) throw new Error("JWT_SECRET is not configured");
-  const payload = Buffer.from(JSON.stringify({ exp: Date.now() + 7 * 864e5 })).toString("base64url");
+  const payload = Buffer.from(JSON.stringify({ ...claims, exp: Date.now() + 7 * 864e5 })).toString("base64url");
   return `${payload}.${crypto.createHmac("sha256", SECRET).update(payload).digest("base64url")}`;
 };
 const verify = (token = "") => {
@@ -67,7 +92,7 @@ const verify = (token = "") => {
   if (!payload || !signature) return false;
   const expected = crypto.createHmac("sha256", SECRET).update(payload).digest("base64url");
   if (signature.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) return false;
-  try { return JSON.parse(Buffer.from(payload, "base64url")).exp > Date.now(); }
+  try { const claims = JSON.parse(Buffer.from(payload, "base64url")); return claims.exp > Date.now() ? claims : null; }
   catch { return false; }
 };
 const same = (a, b) =>
@@ -83,9 +108,20 @@ export default async (req) => {
 
     if (path[0] === "login" && method === "POST") {
       if (!validSecret) return json({ error: "Admin authentication is not configured. Set a random JWT_SECRET in the server environment." }, 503);
-      const password = process.env.ADMIN_PASSWORD;
-      if (!password || !same(String(body.password || ""), password)) return json({ error: "Wrong password" }, 401);
-      return json({ token: sign() });
+      const password = String(body.password || "");
+      const email = String(body.email || "").trim().toLowerCase();
+      if (!email) {
+        const adminPassword = process.env.ADMIN_PASSWORD;
+        if (adminPassword && same(password, adminPassword)) return json({ token: sign({ sub: "superadmin" }), user: { id: null, name: "Super Admin", email: "", role: "superadmin", permissions: allUserPermissions } });
+      } else {
+        const [user] = await q("SELECT * FROM admin_users WHERE email=?", [email]);
+        if (user && user.status === "active" && await verifyUserPassword(password, user.password_hash)) {
+          await run("UPDATE admin_users SET last_login=CURRENT_TIMESTAMP WHERE id=?", [user.id]);
+          const account = normalizeUser(user);
+          return json({ token: sign({ sub: `user:${user.id}` }), user: { ...account, last_login: new Date().toISOString() } });
+        }
+      }
+      return json({ error: "Email or password is incorrect, or this account is suspended." }, 401);
     }
 
     if (path[0] === 'password-reset') return json({error:'Customer passwords are reset by Super Admin from the customer directory.'},404);
@@ -104,7 +140,88 @@ export default async (req) => {
       return json({ ok: true });
     }
 
-    if (!verify((req.headers.get("authorization") || "").slice(7))) return json({ error: "Unauthorized" }, 401);
+    const claims = verify((req.headers.get("authorization") || "").slice(7));
+    if (!claims) return json({ error: "Unauthorized" }, 401);
+    let actor;
+    if (!claims.sub || claims.sub === "superadmin") {
+      actor = { id: null, name: "Super Admin", email: "", role: "superadmin", permissions: allUserPermissions };
+    } else {
+      const match = /^user:(\d+)$/.exec(String(claims.sub));
+      if (!match) return json({ error: "Unauthorized" }, 401);
+      const [row] = await q("SELECT id,name,email,role,permissions,status,last_login,created_at FROM admin_users WHERE id=?", [Number(match[1])]);
+      if (!row || row.status !== "active") return json({ error: "Unauthorized" }, 401);
+      actor = normalizeUser(row);
+    }
+    const can = permission => actor.role === "superadmin" || actor.role === "admin" || actor.permissions.includes(permission);
+    const forbidden = () => json({ error: "Your account does not have permission to do that." }, 403);
+    if (path[0] === "session" && path.length === 1 && method === "GET") return json({ user: { ...actor, permissions: permissionsFor(actor) } });
+
+    if (path[0] === "users") {
+      if (actor.role !== "superadmin" && actor.role !== "admin") return forbidden();
+      if (method === "GET" && path.length === 1) {
+        const rows = await q("SELECT id,name,email,role,permissions,status,last_login,created_at FROM admin_users ORDER BY FIELD(role,'admin','staff'),name,email");
+        return json(rows.map(normalizeUser));
+      }
+      if (method === "POST" && path.length === 1) {
+        const name = String(body.name || "").trim();
+        const email = String(body.email || "").trim().toLowerCase();
+        const role = String(body.role || "staff");
+        const password = String(body.password || "");
+        if (!name || name.length > 120) return json({ error: "Enter a name (120 characters maximum)." }, 400);
+        if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ error: "Enter a valid email address." }, 400);
+        if (!["admin", "staff"].includes(role)) return json({ error: "Choose Admin or Staff." }, 400);
+        if (password.length < 10 || password.length > 200) return json({ error: "Passwords must contain 10 to 200 characters." }, 400);
+        const permissions = role === "admin" ? allUserPermissions : cleanPermissions(body.permissions);
+        if (role === "staff" && !permissions.length) return json({ error: "Select at least one permission for a staff member." }, 400);
+        try {
+          await run("INSERT INTO admin_users(name,email,password_hash,role,permissions,status) VALUES(?,?,?,?,?,'active')", [name,email,await hashUserPassword(password),role,JSON.stringify(permissions)]);
+        } catch (error) { if (error.code === "ER_DUP_ENTRY") return json({ error: "A user with that email already exists." }, 409); throw error; }
+        return json({ ok: true });
+      }
+      const userId = Number(path[1]);
+      if (method === "PUT" && path.length === 2 && Number.isSafeInteger(userId) && userId > 0) {
+        const [existing] = await q("SELECT * FROM admin_users WHERE id=?", [userId]);
+        if (!existing) return json({ error: "User not found." }, 404);
+        const name = String(body.name ?? existing.name).trim();
+        const email = String(body.email ?? existing.email).trim().toLowerCase();
+        const role = String(body.role ?? existing.role);
+        const status = String(body.status ?? existing.status);
+        const password = String(body.password || "");
+        if (!name || name.length > 120) return json({ error: "Enter a name (120 characters maximum)." }, 400);
+        if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ error: "Enter a valid email address." }, 400);
+        if (!["admin", "staff"].includes(role)) return json({ error: "Choose Admin or Staff." }, 400);
+        if (!["active", "inactive"].includes(status)) return json({ error: "Choose Active or Suspended." }, 400);
+        if (actor.id === userId && role !== existing.role) return json({ error: "You cannot change your own account category." }, 409);
+        if (actor.id === userId && status !== "active") return json({ error: "You cannot suspend the account you are currently using." }, 409);
+        if (password && (password.length < 10 || password.length > 200)) return json({ error: "Passwords must contain 10 to 200 characters." }, 400);
+        const permissions = role === "admin" ? allUserPermissions : cleanPermissions(body.permissions ?? (typeof existing.permissions === "string" ? JSON.parse(existing.permissions) : existing.permissions));
+        if (role === "staff" && !permissions.length) return json({ error: "Select at least one permission for a staff member." }, 400);
+        try {
+          if (password) await run("UPDATE admin_users SET name=?,email=?,password_hash=?,role=?,permissions=?,status=? WHERE id=?", [name,email,await hashUserPassword(password),role,JSON.stringify(permissions),status,userId]);
+          else await run("UPDATE admin_users SET name=?,email=?,role=?,permissions=?,status=? WHERE id=?", [name,email,role,JSON.stringify(permissions),status,userId]);
+        } catch (error) { if (error.code === "ER_DUP_ENTRY") return json({ error: "A user with that email already exists." }, 409); throw error; }
+        return json({ ok: true });
+      }
+      return json({ error: "Not found" }, 404);
+    }
+
+    if (path[0] === "backup" && !can("settings")) return forbidden();
+    if (path[0] === "platform-branding" && method === "PUT" && !can("settings")) return forbidden();
+    if (path[0] === "plans" && method === "PUT" && !can("pricing")) return forbidden();
+    if (path[0] === "contact-settings" && method === "PUT" && !can("settings")) return forbidden();
+    if (path[0] === "email" && !can("settings")) return forbidden();
+    if (path[0] === "dashboard" && !(can("dashboard") || can("reports"))) return forbidden();
+    if (path[0] === "customers") {
+      const isPaymentAction = path[2] === "renew";
+      if (isPaymentAction ? !can("payments") : !can("customers")) return forbidden();
+    }
+    if (path[0] === "payment-customers" && !can("payments")) return forbidden();
+    if (path[0] === "dashboard-customers" && !can("dashboard")) return forbidden();
+    if (path[0] === "report-customers" && !can("reports")) return forbidden();
+    if (path[0] === "settings-customers" && !can("settings")) return forbidden();
+    if (path[0] === "payments" && !can("payments")) return forbidden();
+    if ((path[0] === "expenses" || path[0] === "expense-bills") && !can("expenses")) return forbidden();
+    if (path[0] === "leads" && !can("requests")) return forbidden();
     if (path[0] === 'backup' && path.length === 2 && path[1] === 'master' && method === 'GET') {
       try {
         const { filename, stream } = await createDatabaseBackup(connectionOptions, masterName, 'qr-menu-platform-master');
@@ -142,8 +259,20 @@ export default async (req) => {
     }
     if(path[0]==='dashboard'&&method==='GET'){
       const [finance]=await q("SELECT (SELECT COALESCE(SUM(amount),0) FROM payments) revenue,(SELECT COALESCE(SUM(amount),0) FROM expenses) expenses,(SELECT COALESCE(SUM(amount),0) FROM payments WHERE YEAR(paid_at)=YEAR(CURRENT_DATE) AND MONTH(paid_at)=MONTH(CURRENT_DATE)) month_revenue,(SELECT COUNT(*) FROM leads) leads");
-      const recent=await q('SELECT id,name,phone,message,created_at FROM leads ORDER BY id DESC LIMIT 5');
+      const recent=can("requests")?await q('SELECT id,name,phone,message,created_at FROM leads ORDER BY id DESC LIMIT 5'):[];
       return json({finance,recent});
+    }
+    if (path[0] === "payment-customers" && path.length === 1 && method === "GET") {
+      return json(await q("SELECT c.id,c.restaurant,c.price,c.expires_at,r.status AS tenant_status FROM customers c LEFT JOIN database_registry r ON r.customer_id=c.id ORDER BY c.expires_at"));
+    }
+    if (path[0] === "dashboard-customers" && path.length === 1 && method === "GET") {
+      return json(await q("SELECT c.id,c.restaurant,c.slug,c.menu_url,c.price,c.expires_at,r.status AS tenant_status FROM customers c LEFT JOIN database_registry r ON r.customer_id=c.id ORDER BY c.expires_at"));
+    }
+    if (path[0] === "report-customers" && path.length === 1 && method === "GET") {
+      return json(await q("SELECT c.id,c.price,c.expires_at,r.status AS tenant_status FROM customers c LEFT JOIN database_registry r ON r.customer_id=c.id ORDER BY c.expires_at"));
+    }
+    if (path[0] === "settings-customers" && path.length === 1 && method === "GET") {
+      return json(await q("SELECT id,restaurant FROM customers ORDER BY restaurant"));
     }
     const id = Number(path[1]);
     if(path[0]==='customers' && path.length===3 && path[2]==='reset-password' && method==='POST' && Number.isSafeInteger(id) && id>0)return json(await resetCustomerPassword(id,body));

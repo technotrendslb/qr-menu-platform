@@ -8,6 +8,8 @@ import '../customer-renewals.css';
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api, BRAND, TOKEN_KEY } from "../api";
+import UsersManagement from "./Users";
+import { canAccess } from "../permissions";
 import EmailSettings, { EmailAlert } from './EmailSettings';
 import DatabaseBackups from './DatabaseBackups';
 import DashboardInsights from './DashboardInsights';
@@ -106,6 +108,7 @@ function DateField({ value, onChange, required = false, min, max }) {
 }
 
 function Login({ onOk }) {
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -114,9 +117,9 @@ function Login({ onOk }) {
     setError("");
     setBusy(true);
     try {
-      const result = await api("login", "POST", { password });
+      const result = await api("login", "POST", { email, password });
       localStorage.setItem(TOKEN_KEY, result.token);
-      onOk();
+      onOk(result.user);
     } catch (issue) { setError(issue.message); }
     finally { setBusy(false); }
   };
@@ -125,8 +128,9 @@ function Login({ onOk }) {
       <form className="login-card" onSubmit={submit}>
         <span className="admin-brand-mark">✳</span>
         <h1>{BRAND}</h1>
-        <p>Sign in to manage customers, payments, and expenses.</p>
-        <input type="password" placeholder="Admin password" value={password} onChange={(event) => setPassword(event.target.value)} autoFocus required />
+        <p>Sign in to manage your platform workspace.</p>
+        <input type="email" placeholder="Email address (leave blank for Super Admin)" autoComplete="username" value={email} onChange={event => setEmail(event.target.value)} />
+        <input type="password" placeholder="Password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} autoFocus required />
         {error && <div className="msg err" role="alert">{error}</div>}
         <button className="btn" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
       </form>
@@ -147,9 +151,10 @@ function LoginEmailDialog({ customer, onClose, onSent }) {
   return <div className="admin-dialog-overlay" onClick={()=>{if(!busy)onClose();}} onKeyDown={e=>{if(e.key==='Escape'&&!busy)onClose();}}><form className="panel login-email-dialog" role="dialog" aria-modal="true" aria-labelledby="login-email-title" onClick={e=>e.stopPropagation()} onSubmit={submit}><div className="dashboard-heading"><div><span className="section-kicker">CUSTOMER ACCESS</span><h2 id="login-email-title">Email login details</h2></div><button type="button" className="text-button" disabled={busy} onClick={onClose}>Close</button></div><p>Send <b>{customer.restaurant}</b> its menu URL, admin login URL and password.</p><div className="form2"><label>Saved customer email<input type="email" readOnly value={customer.email||''} /></label><label>Menu URL<input readOnly value={customer.menu_url||''} /></label><label>Admin login URL<input readOnly value={customer.admin_url||''} /></label></div><label className="check-label"><input type="checkbox" checked={reset} disabled={busy} onChange={e=>{setReset(e.target.checked);setPassword('');setError('');}} /> Set a new customer password before sending</label><p className="field-note">{reset?"This replaces the customer password and signs out existing admin sessions. The new password will be included in the email.":'Enter the existing password to verify and email it. Saved password hashes cannot be displayed or recovered.'}</p><label>{reset?'New password':"Current customer password"}<input type="password" minLength={10} maxLength={200} autoComplete={reset?'new-password':'off'} required autoFocus value={password} onChange={e=>setPassword(e.target.value)} /></label>{error&&<div className="msg err" role="alert">{error}</div>}<div className="row"><button className="btn" disabled={busy}>{busy?'Queuing email…':reset?'Set password & email login':'Email login details'}</button><button className="btn ghost" type="button" disabled={busy} onClick={onClose}>Cancel</button></div><p className="field-note">Email is sent to the saved address through the Gmail queue. Passwords are encrypted while queued and never appear in email logs.</p></form></div>;
 }
 
-function Payments({ customers, reload, onError, initialCustomerId }) {
+function Payments({ reload, onError, initialCustomerId }) {
   const [day,setDay]=useState(billingToday);
   useEffect(()=>{const timer=setInterval(()=>setDay(billingToday()),60000);return()=>clearInterval(timer);},[]);
+  const [customers, setCustomers] = useState([]);
   const due=customersDue(customers,day);
   const [subscriptionSearch,setSubscriptionSearch]=useState(''),[subscriptionStatus,setSubscriptionStatus]=useState('');
   const [expiryFrom,setExpiryFrom]=useState(''),[expiryTo,setExpiryTo]=useState('');
@@ -172,7 +177,11 @@ function Payments({ customers, reload, onError, initialCustomerId }) {
     try { setRows(await api("payments")); }
     catch (issue) { onError(issue.message); }
   }, [onError]);
-  useEffect(() => { load(); }, [load]);
+  const loadCustomers = useCallback(async () => {
+    try { setCustomers(await api("payment-customers")); }
+    catch (issue) { onError(issue.message); }
+  }, [onError]);
+  useEffect(() => { load(); loadCustomers(); }, [load, loadCustomers]);
   useEffect(() => {
     const requestChanged=lastRequestedCustomer.current!==initialCustomerId;
     const preferred = requestChanged ? due.find((customer) => String(customer.id) === String(initialCustomerId)) : null;
@@ -202,7 +211,7 @@ function Payments({ customers, reload, onError, initialCustomerId }) {
     try {
       await api(`customers/${selected.id}/renew`, "POST", { amount: Number(amount), method, note });
       setSaved(true);
-      await Promise.all([load(), reload()]);
+      await Promise.all([load(), loadCustomers(), reload()]);
     } catch (issue) { setError(issue.message); }
     finally { setBusy(false); }
   };
@@ -297,19 +306,19 @@ const restaurantTool = (customer, tab) => {
   url.hash = '/admin?tab=' + tab;
   return url.href;
 };
-function Overview({ customers, onManage, onPayment }) {
+function Overview({ customers, onManage, onPayment, canManageCustomers, canManagePayments }) {
   const active = customers.filter(c => c.tenant_status === 'active' && daysLeft(c.expires_at) >= 0);
   const renewals = customers.filter(c => c.tenant_status !== 'archived' && c.expires_at && daysLeft(c.expires_at) <= 30).sort((a,b) => a.expires_at.localeCompare(b.expires_at));
   return <>
     <div className="overview-stats">{[["Customers",customers.length,"Across your platform"],["Active subscriptions",active.length,"Ready to welcome guests"],["Renewals to review",renewals.length,"Expired or due within 30 days"],["Active annual value",money(active.reduce((n,c)=>n+Number(c.price || 0),0)),"Based on active subscription prices"]].map(([label,value,note],i)=><article className={'overview-stat stat-'+i} key={label}><span>{label}</span><b>{value}</b><small>{note}</small></article>)}</div>
     <DashboardInsights />
-    <div className="workspace-grid"><section className="workspace-welcome"><span className="section-kicker">FROM THE FIRST SCAN TO THE LAST BITE</span><h2>Great service starts<br />with a simple scan.</h2><p>Give every customer a digital menu, two ways to order, and a QR code for every table.</p><button className="btn sun" onClick={onManage}>Manage customers ↗</button><div className="workspace-channels"><span>01 · In-app orders</span><span>02 · WhatsApp</span><span>03 · Table QR codes</span></div></section><section className="panel renewals-panel"><div className="dashboard-heading"><h3>Needs your attention</h3><span className="pill warn">{renewals.length} renewals</span></div>{renewals.slice(0,4).map(c=><div className="renewal-item" key={c.id}><div><b>{c.restaurant}</b><small>{daysLeft(c.expires_at)<0 ? 'Expired' : 'Due'} · {formatDate(c.expires_at)}</small></div><button className="btn sm ghost" onClick={()=>onPayment(c.id)}>Renew</button></div>)}{!renewals.length && <div className="dashboard-empty"><span>✓</span><b>All caught up.</b><p>No subscriptions need renewal in the next 30 days.</p></div>}</section></div>
-    <div className="dashboard-heading"><div><span className="section-kicker">YOUR CONNECTED CUSTOMERS</span><h3>Ready for the next order.</h3></div><button className="text-button" onClick={onManage}>View all customers ↗</button></div>
-    <div className="restaurant-launch-grid">{customers.filter(c=>c.tenant_status==='active').map(c=><article className="panel restaurant-launch" key={c.id}><div className="restaurant-avatar" aria-hidden="true">{c.restaurant.slice(0,1).toUpperCase()}</div><h3>{c.restaurant}</h3><span className={'pill'+(daysLeft(c.expires_at)<0 ? ' bad':'')}>{daysLeft(c.expires_at)<0 ? 'Subscription expired':"Connected customer"}</span><p>Menu, ordering and table tools.</p><div className="restaurant-tool-links"><a href={c.menu_url} target="_blank" rel="noreferrer">Open menu ↗</a><a href={restaurantTool(c,'orders')} target="_blank" rel="noreferrer">Manage orders ↗</a><a href={restaurantTool(c,'tables')} target="_blank" rel="noreferrer">Tables & QR codes ↗</a><a href={restaurantTool(c,'qr')} target="_blank" rel="noreferrer">WhatsApp settings ↗</a></div></article>)}</div>{!customers.some(c=>c.tenant_status==='active') && <div className="empty-state">Add a customer to set up its menu, orders and table QR codes.<br /><button className="btn" onClick={onManage}>Manage customers</button></div>}
+    <div className="workspace-grid"><section className="workspace-welcome"><span className="section-kicker">FROM THE FIRST SCAN TO THE LAST BITE</span><h2>Great service starts<br />with a simple scan.</h2><p>Give every customer a digital menu, two ways to order, and a QR code for every table.</p>{canManageCustomers&&<button className="btn sun" onClick={onManage}>Manage customers ↗</button>}<div className="workspace-channels"><span>01 · In-app orders</span><span>02 · WhatsApp</span><span>03 · Table QR codes</span></div></section><section className="panel renewals-panel"><div className="dashboard-heading"><h3>Needs your attention</h3><span className="pill warn">{renewals.length} renewals</span></div>{renewals.slice(0,4).map(c=><div className="renewal-item" key={c.id}><div><b>{c.restaurant}</b><small>{daysLeft(c.expires_at)<0 ? 'Expired' : 'Due'} · {formatDate(c.expires_at)}</small></div>{canManagePayments&&<button className="btn sm ghost" onClick={()=>onPayment(c.id)}>Renew</button>}</div>)}{!renewals.length && <div className="dashboard-empty"><span>✓</span><b>All caught up.</b><p>No subscriptions need renewal in the next 30 days.</p></div>}</section></div>
+    <div className="dashboard-heading"><div><span className="section-kicker">YOUR CONNECTED CUSTOMERS</span><h3>Ready for the next order.</h3></div>{canManageCustomers&&<button className="text-button" onClick={onManage}>View all customers ↗</button>}</div>
+    <div className="restaurant-launch-grid">{customers.filter(c=>c.tenant_status==='active').map(c=><article className="panel restaurant-launch" key={c.id}><div className="restaurant-avatar" aria-hidden="true">{c.restaurant.slice(0,1).toUpperCase()}</div><h3>{c.restaurant}</h3><span className={'pill'+(daysLeft(c.expires_at)<0 ? ' bad':'')}>{daysLeft(c.expires_at)<0 ? 'Subscription expired':"Connected customer"}</span><p>Menu, ordering and table tools.</p><div className="restaurant-tool-links">{c.menu_url&&<a href={c.menu_url} target="_blank" rel="noreferrer">Open menu ↗</a>}{canManageCustomers&&<><a href={restaurantTool(c,'orders')} target="_blank" rel="noreferrer">Manage orders ↗</a><a href={restaurantTool(c,'tables')} target="_blank" rel="noreferrer">Tables & QR codes ↗</a><a href={restaurantTool(c,'qr')} target="_blank" rel="noreferrer">WhatsApp settings ↗</a></>}</div></article>)}</div>{!customers.some(c=>c.tenant_status==='active') && <div className="empty-state">{canManageCustomers?<>Add a customer to set up its menu, orders and table QR codes.<br /><button className="btn" onClick={onManage}>Manage customers</button></>:"There are no connected customers yet."}</div>}
   </>;
 }
 
-function Reports({ customers }) {
+function Reports({ customers, canViewRequests }) {
   const [dashboard,setDashboard]=useState(null),[error,setError]=useState('');
   useEffect(()=>{api('dashboard').then(setDashboard).catch(issue=>setError(issue.message));},[]);
   const active=customers.filter(c=>c.tenant_status==='active').length;
@@ -324,7 +333,7 @@ function Reports({ customers }) {
     </div>
     <div className="report-grid">
       <section className="panel"><span className="section-kicker">CUSTOMER REPORT</span><h3>Subscription health</h3><div className="report-lines"><div><span>All customers</span><b>{customers.length}</b></div><div><span>Active subscriptions</span><b>{active}</b></div><div><span>Expiring within 30 days</span><b>{expiring}</b></div><div><span>Contact requests</span><b>{f.leads}</b></div></div></section>
-      <section className="panel"><span className="section-kicker">RECENT ACTIVITY</span><h3>Latest contact requests</h3>{dashboard.recent.map(lead=><article className="dashboard-lead" key={lead.id}><div><b>{lead.name}</b><small>{lead.phone} · {formatDate(String(lead.created_at).slice(0,10))}</small></div><p>{lead.message||"Requested a conversation about their customer."}</p></article>)}{!dashboard.recent.length&&<p className="empty-state">No contact requests yet.</p>}</section>
+      <section className="panel"><span className="section-kicker">RECENT ACTIVITY</span><h3>Latest contact requests</h3>{dashboard.recent.map(lead=><article className="dashboard-lead" key={lead.id}><div><b>{lead.name}</b><small>{lead.phone} · {formatDate(String(lead.created_at).slice(0,10))}</small></div><p>{lead.message||"Requested a conversation about their business."}</p></article>)}{!dashboard.recent.length&&<p className="empty-state">{canViewRequests?"No contact requests yet.":"The Contact requests permission is needed to view request details."}</p>}</section>
     </div>
   </div>;
 }
@@ -346,30 +355,68 @@ export default function Admin() {
   const navigate = useNavigate();
   const { section } = useParams();
   const [authed, setAuthed] = useState(!!localStorage.getItem(TOKEN_KEY));
+  const [user, setUser] = useState(null);
+  const [sessionLoading, setSessionLoading] = useState(!!localStorage.getItem(TOKEN_KEY));
   const [menuOpen,setMenuOpen]=useState(false);
   const [business,setBusiness]=useState({name:BRAND,logo_url:''});
   const loadBusiness=useCallback(()=>api('platform-branding').then(setBusiness).catch(()=>{}),[]);
   useEffect(()=>{loadBusiness();window.addEventListener('business-identity-saved',loadBusiness);return()=>window.removeEventListener('business-identity-saved',loadBusiness);},[loadBusiness]);
+  useEffect(() => {
+    if (!authed) { setUser(null); setSessionLoading(false); return; }
+    let active = true;
+    setSessionLoading(true);
+    api("session").then(result => { if (active) setUser(result.user); }).catch(issue => {
+      if (!active) return;
+      if (issue.status === 401) { localStorage.removeItem(TOKEN_KEY); setAuthed(false); }
+      else setError(issue.message);
+    }).finally(() => { if (active) setSessionLoading(false); });
+    return () => { active = false; };
+  }, [authed]);
   const [tab, setTab] = useState(() => {
-    if (["overview", "customers", "pricing", "payments", "expenses", "reports", "requests", "settings"].includes(section)) return section;
+    if (["overview", "customers", "pricing", "payments", "expenses", "reports", "requests", "settings", "users"].includes(section)) return section;
     return new URLSearchParams(location.search).has("email") ? "settings" : "overview";
   });
   const [customers, setCustomers] = useState([]);
+  const [overviewCustomers, setOverviewCustomers] = useState([]);
+  const [reportCustomers, setReportCustomers] = useState([]);
+  const [settingsCustomers, setSettingsCustomers] = useState([]);
+  const [paymentCustomers, setPaymentCustomers] = useState([]);
   const [billingDay,setBillingDay]=useState(billingToday);
   const [paymentCustomerId, setPaymentCustomerId] = useState("");
   const [error, setError] = useState("");
   const reload = useCallback(async () => {
+    if (!user || !canAccess(user, "customers")) { setCustomers([]); return; }
     try { setCustomers(await api("customers")); setError(""); }
     catch (issue) {
       if (issue.status === 401) { localStorage.removeItem(TOKEN_KEY); setAuthed(false); }
-      else setError(issue.message);
+      else if (issue.status !== 403) setError(issue.message);
     }
-  }, []);
-  useEffect(() => { if (authed) reload(); }, [authed, reload]);
-  useEffect(()=>{if(!authed)return;const timer=setInterval(()=>{setBillingDay(billingToday());reload();},60000);return()=>clearInterval(timer);},[authed,reload]);
+  }, [user]);
+  const reloadOverviewCustomers = useCallback(async () => {
+    if (!user || !canAccess(user, "dashboard")) { setOverviewCustomers([]); return; }
+    try { setOverviewCustomers(await api("dashboard-customers")); }
+    catch (issue) { if (issue.status === 401) { localStorage.removeItem(TOKEN_KEY); setAuthed(false); } else if (issue.status !== 403) setError(issue.message); }
+  }, [user]);
+  const reloadReportCustomers = useCallback(async () => {
+    if (!user || !canAccess(user, "reports")) { setReportCustomers([]); return; }
+    try { setReportCustomers(await api("report-customers")); }
+    catch (issue) { if (issue.status === 401) { localStorage.removeItem(TOKEN_KEY); setAuthed(false); } else if (issue.status !== 403) setError(issue.message); }
+  }, [user]);
+  const reloadSettingsCustomers = useCallback(async () => {
+    if (!user || !canAccess(user, "settings")) { setSettingsCustomers([]); return; }
+    try { setSettingsCustomers(await api("settings-customers")); }
+    catch (issue) { if (issue.status === 401) { localStorage.removeItem(TOKEN_KEY); setAuthed(false); } else if (issue.status !== 403) setError(issue.message); }
+  }, [user]);
+  const reloadPaymentCustomers = useCallback(async () => {
+    if (!user || !canAccess(user, "payments")) { setPaymentCustomers([]); return; }
+    try { setPaymentCustomers(await api("payment-customers")); }
+    catch (issue) { if (issue.status === 401) { localStorage.removeItem(TOKEN_KEY); setAuthed(false); } else if (issue.status !== 403) setError(issue.message); }
+  }, [user]);
+  useEffect(() => { if (authed && user) { reload(); reloadOverviewCustomers(); reloadReportCustomers(); reloadSettingsCustomers(); reloadPaymentCustomers(); } }, [authed, user, reload, reloadOverviewCustomers, reloadReportCustomers, reloadSettingsCustomers, reloadPaymentCustomers]);
+  useEffect(()=>{if(!authed||!user)return;const timer=setInterval(()=>{setBillingDay(billingToday());reload();reloadOverviewCustomers();reloadReportCustomers();reloadSettingsCustomers();reloadPaymentCustomers();},60000);return()=>clearInterval(timer);},[authed,user,reload,reloadOverviewCustomers,reloadReportCustomers,reloadSettingsCustomers,reloadPaymentCustomers]);
   const handleError = useCallback((message) => setError(message), []);
   useEffect(() => {
-    if (["overview", "customers", "pricing", "payments", "expenses", "reports", "requests", "settings"].includes(section)) {
+    if (["overview", "customers", "pricing", "payments", "expenses", "reports", "requests", "settings", "users"].includes(section)) {
       setTab(section);
     }
   }, [section]);
@@ -380,11 +427,14 @@ export default function Admin() {
     navigate(nextTab === "overview" ? "/admin" : `/admin/${nextTab}`, { replace: false });
   };
   const openPayment = (customerId) => {
+    if (!canAccess(user, "payments")) return;
     setPaymentCustomerId(String(customerId));
     selectTab("payments");
   };
-  const tabs = [["overview", "Dashboard"], ["customers", "Customers"], ["pricing", "Pricing"], ["payments", "Payments"], ["expenses", "Expenses"], ["reports", "Reports"], ["requests", "Contact requests"], ["settings", "Settings"]];
-  const titles = { pricing:"Menu pricing", settings: "Settings", overview: "Dashboard", customers: "Customers", payments: "Payments", expenses: "Expenses", reports: "Reports", requests: "Contact requests" };
+  const allTabs = [["overview", "Dashboard"], ["customers", "Customers"], ["pricing", "Pricing"], ["payments", "Payments"], ["expenses", "Expenses"], ["reports", "Reports"], ["requests", "Contact requests"], ["settings", "Settings"], ["users", "Users"]];
+  const isAdmin = user?.role === "superadmin" || user?.role === "admin";
+  const tabs = allTabs.filter(([key]) => key === "users" ? isAdmin : canAccess(user, key === "overview" ? "dashboard" : key));
+  const titles = { pricing:"Menu pricing", settings: "Settings", overview: "Dashboard", customers: "Customers", payments: "Payments", expenses: "Expenses", reports: "Reports", requests: "Contact requests", users: "Users" };
   const descriptions = {
     pricing:"Manage the Simple, Deluxe and Ordering plans shown on your website.",
     settings: "Configure email delivery, customer branding and public contact details.",
@@ -394,31 +444,43 @@ export default function Admin() {
     expenses: "Track the operating costs for your service.",
     reports: "Review financial performance, subscriptions and recent platform activity.",
     requests: "View and manage enquiries submitted from the public website.",
+    users: "Manage team accounts, roles and access to platform sections.",
   };
-  if (!authed) return <Login onOk={() => setAuthed(true)} />;
-  const dueCustomers=customersDue(customers,billingDay);
+  useEffect(() => {
+    if (!user) return;
+    const requested = section || (new URLSearchParams(location.search).has("email") ? "settings" : "overview");
+    if (tabs.some(([key]) => key === requested) || !tabs.length) return;
+    const next = tabs[0][0];
+    setTab(next);
+    navigate(next === "overview" ? "/admin" : `/admin/${next}`, { replace: true });
+  }, [user, section, navigate]);
+  if (!authed) return <Login onOk={loggedInUser => { setUser(loggedInUser); setSessionLoading(true); setAuthed(true); }} />;
+  if (sessionLoading || !user) return <div className="login-screen"><div className="login-card"><span className="admin-brand-mark" aria-hidden="true">✳</span><p>Loading your workspace…</p></div></div>;
+  const dueCustomers=canAccess(user,"payments")?customersDue(paymentCustomers,billingDay):[];
+  const signOut = () => { localStorage.removeItem(TOKEN_KEY); setUser(null); setAuthed(false); };
 
   return (
     <div className="admin-shell">
       <header className="admin-topbar">
         <div className="admin-header-identity"><a className="admin-brand" href="/" aria-label={business.name}>{business.logo_url?<img className="admin-business-logo" src={business.logo_url} alt=""/>:<span className="admin-brand-mark" aria-hidden="true">✳</span>}</a><div className="admin-page-heading"><h1>{titles[tab]}</h1><p>{descriptions[tab]}</p></div></div>
-        <div className="row">{dueCustomers.length>0&&<button type="button" className="header-payment-notification" aria-label={`${dueCustomers.length} customer payments due. Review payments.`} title={dueCustomers.map(customer=>customer.restaurant).join(', ')} onClick={()=>openPayment(dueCustomers[0].id)}><Bell size={18}/><span aria-live="polite">{dueCustomers.length} {dueCustomers.length===1?'payment due':'payments due'}</span><span className="header-payment-count">{dueCustomers.length}</span></button>}<a className="btn sm ghost" href="/" target="_blank" rel="noreferrer">View website ↗</a><button className="btn sm ghost" onClick={() => { localStorage.removeItem(TOKEN_KEY); setAuthed(false); }}>Sign out</button></div>
+        <div className="row">{dueCustomers.length>0&&<button type="button" className="header-payment-notification" aria-label={`${dueCustomers.length} customer payments due. Review payments.`} title={dueCustomers.map(customer=>customer.restaurant).join(', ')} onClick={()=>openPayment(dueCustomers[0].id)}><Bell size={18}/><span aria-live="polite">{dueCustomers.length} {dueCustomers.length===1?'payment due':'payments due'}</span><span className="header-payment-count">{dueCustomers.length}</span></button>}<span className="admin-user-identity">{user.name} · {user.role === "staff" ? "Staff" : user.role === "admin" ? "Admin" : "Super Admin"}</span><a className="btn sm ghost" href="/" target="_blank" rel="noreferrer">View website ↗</a><button className="btn sm ghost" onClick={signOut}>Sign out</button></div>
       </header>
       <main className="admin">
         <button className="admin-menu-toggle" type="button" aria-expanded={menuOpen} aria-controls="admin-navigation" onClick={()=>setMenuOpen(open=>!open)}><span aria-hidden="true">{menuOpen?'×':'☰'}</span>{menuOpen?'Close menu':'Open menu'}</button>
         <nav id="admin-navigation" className={`tabs${menuOpen?' open':''}`} role="tablist" aria-label="SaaS sections">{tabs.map(([key, label]) => <button key={key} role="tab" aria-selected={tab === key} className={tab === key ? "on" : ""} onClick={() => selectTab(key)}>{label}</button>)}</nav>
-        <EmailAlert onSettings={()=>selectTab("settings")} />
+        {canAccess(user,"settings")&&<EmailAlert onSettings={()=>selectTab("settings")} />}
         <section className="admin-content">
-          <ExpensePaymentNotice/>
+          {canAccess(user,"expenses")&&<ExpensePaymentNotice/>}
           {error && <div className="msg err" role="alert">{error}</div>}
           {tab === "pricing" && <Pricing/>}
-          {tab === "settings" && <><EmailSettings customers={customers} /><DatabaseBackups /></>}
-          {tab === "overview" && <Overview customers={customers} onManage={() => selectTab("customers")} onPayment={openPayment} />}
-          {tab === "customers" && <Customers DateInput={DateField} LoginDialog={LoginEmailDialog} customers={customers} reload={reload} onError={handleError} onPayment={openPayment} />}
-          {tab === "payments" && <Payments customers={customers} reload={reload} onError={handleError} initialCustomerId={paymentCustomerId} />}
+          {tab === "settings" && <><EmailSettings customers={settingsCustomers} /><DatabaseBackups /></>}
+          {tab === "overview" && <Overview customers={overviewCustomers} onManage={() => selectTab("customers")} onPayment={openPayment} canManageCustomers={canAccess(user,"customers")} canManagePayments={canAccess(user,"payments")} />}
+          {tab === "customers" && <Customers DateInput={DateField} LoginDialog={LoginEmailDialog} customers={customers} reload={reload} onError={handleError} onPayment={openPayment} canPay={canAccess(user,"payments")} />}
+          {tab === "payments" && <Payments reload={reload} onError={handleError} initialCustomerId={paymentCustomerId} />}
           {tab === "expenses" && <Expenses onError={handleError} />}
-          {tab === "reports" && <Reports customers={customers} />}
+          {tab === "reports" && <Reports customers={reportCustomers} canViewRequests={canAccess(user,"requests")} />}
           {tab === "requests" && <ContactRequests />}
+          {tab === "users" && isAdmin && <UsersManagement currentUserId={user.id} />}
         </section>
       </main>
     </div>
